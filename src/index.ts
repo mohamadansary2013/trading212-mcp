@@ -24,7 +24,9 @@ import logger from './utils/logger.js';
 import { VERSION } from './version.js';
 
 // Configuration from environment variables
-const API_KEY = process.env.TRADING212_API_KEY;
+ 
+const API_KEY = process.env.TRADING212_API_KEY?.replace(/\s/g, '');
+
 const ENVIRONMENT = (process.env.TRADING212_ENVIRONMENT || 'demo') as 'demo' | 'live';
 
 if (!API_KEY) {
