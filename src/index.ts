@@ -35,11 +35,29 @@ if (!API_KEY) {
   throw AuthError.missingApiKey();
 }
 
+
 // Initialize Trading 212 client
 const client = new Trading212Client({
   apiKey: API_KEY,
   environment: ENVIRONMENT,
 });
+
+// Temporary authentication diagnostic
+logger.info({
+  msg: 'T212 AUTH DIAGNOSTIC',
+  environment: ENVIRONMENT,
+  apiKeyPresent: Boolean(API_KEY),
+  credentialLength: API_KEY.length,
+  containsColon: API_KEY.includes(':'),
+  credentialParts: API_KEY.split(':').length,
+  hasEmptyParts: API_KEY.split(':').some(
+    part => part.length === 0
+  ),
+  containsWhitespace: /\s/.test(API_KEY),
+  containsQuotes: /['"]/.test(API_KEY),
+  containsEncodedColon: /%3a/i.test(API_KEY),
+});
+
 
 function createServer(): Server {
   return new Server(
