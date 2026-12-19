@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createAuth } from './auth.js';
 import { randomUUID } from 'node:crypto';
 import http from 'node:http';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
@@ -970,10 +971,20 @@ async function startStdio(): Promise<void> {
 
 export async function startHttpServer(port: number, host = '0.0.0.0'): Promise<http.Server> {
   const transports = new Map<string, StreamableHTTPServerTransport>();
-
+  const auth = createAuth();
   const httpServer = http.createServer(async (req, res) => {
     const url = new URL(req.url || '/', `http://${req.headers.host}`);
-
+    // OAuth protected resource discovery
+    if (
+      req.method === 'GET' &&
+      (
+        url.pathname === '/.well-known/oauth-protected-resource' ||
+        url.pathname === '/.well-known/oauth-protected-resource/mcp'
+      )
+    ) {
+      auth.sendMetadata(res);
+      return;
+    }
     // Health check
     if (url.pathname === '/health' && req.method === 'GET') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -983,17 +994,49 @@ export async function startHttpServer(port: number, host = '0.0.0.0'): Promise<h
 
     // MCP endpoint
     if (url.pathname === '/mcp') {
-      res.setHeader('Access-Control-Allow-Origin', '*');
-      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, mcp-session-id');
-      res.setHeader('Access-Control-Expose-Headers', 'mcp-session-id');
+      // Validate browser origins
+      const origin = req.headers.origin;
+
+      if (origin !== undefined && origin !== 'https://chatgpt.com') {
+        res.writeHead(403, {
+          'Content-Type': 'application/json',
+        });
+        res.end(JSON.stringify({
+          error: 'Origin not allowed',
+        }));
+        return;
+      }
+
+      res.setHeader('Vary', 'Origin');
+
+      if (origin) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+      }
+
+      res.setHeader(
+        'Access-Control-Allow-Methods',
+        'GET, POST, DELETE, OPTIONS',
+      );
+
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Authorization, Content-Type, Accept, MCP-Session-Id, MCP-Protocol-Version, Last-Event-ID',
+      );
+
+      res.setHeader(
+        'Access-Control-Expose-Headers',
+        'MCP-Session-Id, WWW-Authenticate, MCP-Protocol-Version',
+      );
 
       if (req.method === 'OPTIONS') {
         res.writeHead(204);
         res.end();
         return;
       }
-
+      // Require Auth0 authentication before MCP access
+      if (!(await auth.authenticate(req, res))) {
+        return;
+      }
       // Look up existing session transport
       const sessionId = req.headers['mcp-session-id'] as string | undefined;
       let transport = sessionId ? transports.get(sessionId) : undefined;
